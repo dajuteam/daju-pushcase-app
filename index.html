@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>🏠 頂級房仲推案文案神器 v8.1 (GAS終極穩定版)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <style>
+        /* 禁止選取文字，除了輸入框 */
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Microsoft JhengHei', sans-serif; background-color: #1a1a1a; color: #e5e5e5; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+        input, textarea, .selectable-text { user-select: text; -webkit-user-select: text; }
+        
+        .glass-panel { background: rgba(255, 255, 255, 0.05); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.1); }
+        .markdown-body { white-space: pre-wrap; font-family: inherit; }
+        .markdown-body h3 { font-size: 1.1em; font-weight: bold; margin-top: 1em; color: #60a5fa; }
+        .markdown-body strong { color: #facc15; font-weight: normal; }
+        
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .animate-fade-in { animation: fadeIn 0.5s ease-out forwards; }
+        .badge-v8 { background: linear-gradient(90deg, #ec4899, #be185d); padding: 2px 8px; border-radius: 4px; font-size: 0.7em; margin-left: 8px; vertical-align: middle; color: white; font-weight: bold; border: 1px solid #831843; }
+        
+        /* 滾動條美化 */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #27272a; }
+        ::-webkit-scrollbar-thumb { background: #52525b; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #71717a; }
+        
+        select { -webkit-appearance: none; appearance: none; background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3E%3Cpath stroke='%239ca3af' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3E%3C/svg%3E"); background-position: right 0.5rem center; background-repeat: no-repeat; background-size: 1.5em 1.5em; padding-right: 2.5rem; }
+        
+        /* 防止 iOS 輸入框縮放 */
+        input, textarea, select { font-size: 16px !important; }
+
+        /* Checkbox Style */
+        .custom-checkbox { appearance: none; background-color: transparent; margin: 0; font: inherit; color: currentColor; width: 1.25em; height: 1.25em; border: 2px solid currentColor; border-radius: 0.25em; display: grid; place-content: center; cursor: pointer; }
+        .custom-checkbox::before { content: ""; width: 0.75em; height: 0.75em; transform: scale(0); transition: 120ms transform ease-in-out; box-shadow: inset 1em 1em white; background-color: white; transform-origin: center; clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%); }
+        .custom-checkbox:checked::before { transform: scale(1); }
+        .custom-checkbox:checked { background-color: #2563eb; border-color: #2563eb; }
+
+        /* 錯誤搖晃動畫 */
+        @keyframes shake { 0%, 100% { transform: translateX(0); } 10%, 30%, 50%, 70%, 90% { transform: translateX(-5px); } 20%, 40%, 60%, 80% { transform: translateX(5px); } }
+        .animate-shake { animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // ▼▼▼ 核心設定區 ▼▼▼
+        // GAS 雲端 API 網址 (更新為新版網址)
+        const GAS_API_URL = "https://script.google.com/macros/s/AKfycbwM12MNtz0cHZvUB-Z1KRqHpj9tAlL-RKKVqkj-39TH-bCzrtugJWZzZR9M50zQ5aT-FQ/exec";
+        
+        // 設定解鎖密碼 (Base64 Encoded "8899")
+        const PASSWORD_HASH = "ODg5OQ==";
+
+        // AI 模型版本 (僅供自訂 API Key 使用)
+        const MODEL_VERSION = "gemini-2.5-flash-preview-09-2025";
+
+        // 分店資料庫
+        const BRANCHES = {
+            'gongyi': {
+                name: '公益大業店',
+                info: `永慶不動產台中公益大業加盟店\n敦璟開發股份有限公司\n張欽弼（102）中市經紀字第00145號`
+            },
+            'lichen': {
+                name: '有巢立辰店',
+                info: `有巢氏房屋13期復北立辰加盟店\n立辰開發股份有限公司\n謝玲美(105)中市經紀字第01666號`
+            }
+        };
+
+        function App() {
+            const [isLocked, setIsLocked] = useState(true);
+            const [passwordInput, setPasswordInput] = useState("");
+            const [loginError, setLoginError] = useState(false);
+
+            // API Key 邏輯 (使用者自訂)
+            const [userApiKey, setUserApiKey] = useState(() => localStorage.getItem('gemini_api_key') || "");
+            
+            // 業務個人資料
+            const [agentName, setAgentName] = useState(() => localStorage.getItem('agent_name') || "");
+            const [agentPhone, setAgentPhone] = useState(() => localStorage.getItem('agent_phone') || "");
+            const [selectedBranch, setSelectedBranch] = useState(() => localStorage.getItem('agent_branch') || 'gongyi');
+
+            const [targetAudience, setTargetAudience] = useState('self-use');
+            const [textLength, setTextLength] = useState('concise');
+            const [tone, setTone] = useState('direct');
+            const [emojiMode, setEmojiMode] = useState('normal'); 
+            const [includeLinks, setIncludeLinks] = useState(true);
+            
+            const [rawText, setRawText] = useState('');
+            const [result, setResult] = useState('');
+            const [loading, setLoading] = useState(false);
+            const [showSettings, setShowSettings] = useState(false);
+            const [copyStatus, setCopyStatus] = useState('');
+            const [retryCount, setRetryCount] = useState(0); // 追蹤重試次數
+
+            // 錯誤狀態追蹤
+            const [nameError, setNameError] = useState(false);
+            const [phoneError, setPhoneError] = useState(false);
+            const [contentError, setContentError] = useState(false);
+
+            // Refs
+            const topRef = useRef(null);
+            const nameInputRef = useRef(null);
+            const phoneInputRef = useRef(null);
+            const contentInputRef = useRef(null);
+            const resultRef = useRef(null);
+
+            // === 安全防護機制 ===
+            useEffect(() => {
+                const handleContextMenu = (e) => e.preventDefault();
+                document.addEventListener('contextmenu', handleContextMenu);
+
+                const handleKeyDown = (e) => {
+                    if (e.key === 'F12' || (e.ctrlKey && e.shiftKey && (e.key === 'I' || e.key === 'J' || e.key === 'C')) || (e.ctrlKey && e.key === 'U')) {
+                        e.preventDefault(); return false;
+                    }
+                };
+                document.addEventListener('keydown', handleKeyDown);
+
+                const devToolsDetector = setInterval(() => {
+                    const start = performance.now();
+                    // debugger; // 封裝時可啟用
+                    const end = performance.now();
+                    if (end - start > 200) { 
+                        document.body.innerHTML = '<div style="height:100vh;background:black;color:#ff3333;display:flex;flex-direction:column;justify-content:center;align-items:center;font-family:monospace;"><h1 style="font-size:2rem;margin-bottom:1rem;">⚠️ SECURITY ALERT</h1><p>非法偵錯操作。系統已自動鎖定。</p><p style="font-size:0.8rem;margin-top:2rem;opacity:0.5;">Code by 憲哥</p></div>';
+                        try { window.close(); } catch(e) {}
+                        clearInterval(devToolsDetector);
+                    }
+                }, 1000);
+
+                return () => {
+                    document.removeEventListener('contextmenu', handleContextMenu);
+                    document.removeEventListener('keydown', handleKeyDown);
+                    clearInterval(devToolsDetector);
+                };
+            }, []);
+
+            useEffect(() => {
+                localStorage.setItem('agent_name', agentName);
+                localStorage.setItem('agent_phone', agentPhone);
+                localStorage.setItem('agent_branch', selectedBranch);
+            }, [agentName, agentPhone, selectedBranch]);
+
+            useEffect(() => { if(agentName) setNameError(false); }, [agentName]);
+            useEffect(() => { if(agentPhone) setPhoneError(false); }, [agentPhone]);
+            useEffect(() => { if(rawText) setContentError(false); }, [rawText]);
+
+            const tones = [
+                { id: 'lively', name: '🎉 活潑可愛', desc: '熱情、驚嘆號' },
+                { id: 'warm', name: '❤️ 溫馨貼心', desc: '像朋友家人般' },
+                { id: 'direct', name: '⚡ 直接不囉嗦', desc: '重點符號、效率' },
+                { id: 'analytical', name: '📊 沉著分析', desc: '數據導向、冷靜' },
+                { id: 'urgent', name: '🔥 十萬火急', desc: '急件、秒殺、不等人' },
+                { id: 'random', name: '🎲 隨機風格', desc: 'AI 自由發揮' },
+            ];
+
+            const handleUnlock = (e) => {
+                e.preventDefault();
+                if (btoa(passwordInput) === PASSWORD_HASH) {
+                    setIsLocked(false);
+                } else {
+                    setLoginError(true);
+                    setTimeout(() => setLoginError(false), 500);
+                }
+            };
+
+            const copyToClipboard = async (text, label) => {
+                if (!text) return;
+                try {
+                    await navigator.clipboard.writeText(text);
+                    setCopyStatus(`✅ 已複製 ${label}`);
+                } catch (err) {
+                    const textArea = document.createElement("textarea");
+                    textArea.value = text;
+                    document.body.appendChild(textArea);
+                    textArea.select();
+                    document.execCommand('copy');
+                    document.body.removeChild(textArea);
+                    setCopyStatus(`✅ 已複製 ${label}`);
+                }
+                setTimeout(() => setCopyStatus(''), 2000);
+            };
+
+            const handleAnalyze = async () => {
+                let hasError = false;
+                if (!agentName.trim()) { setNameError(true); hasError = true; }
+                if (!agentPhone.trim()) { setPhoneError(true); hasError = true; }
+
+                if (hasError) {
+                    topRef.current.scrollIntoView({ behavior: 'smooth' });
+                    if (!agentName.trim()) nameInputRef.current.focus();
+                    else if (!agentPhone.trim()) phoneInputRef.current.focus();
+                    return; 
+                }
+
+                if (!rawText.trim()) {
+                    setContentError(true);
+                    contentInputRef.current.focus();
+                    return;
+                }
+                
+                setLoading(true);
+                setResult('');
+                setRetryCount(0); // 重置重試計數
+
+                setTimeout(() => {
+                    resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }, 100);
+
+                let selectedToneId = tone;
+                if (tone === 'random') {
+                    const options = ['lively', 'warm', 'direct', 'analytical', 'urgent'];
+                    selectedToneId = options[Math.floor(Math.random() * options.length)];
+                }
+
+                const toneInstructions = {
+                    lively: "語氣熱情活潑，句子短促有力。",
+                    warm: "語氣溫柔貼心，強調幸福感與歸屬感。",
+                    direct: "語氣單刀直入，少廢話，條列重點。",
+                    analytical: "語氣專業客觀，數據導向，展現顧問專業。",
+                    urgent: "語氣極度急迫，強調『稀有』、『秒殺』、『錯過不再』，製造強烈的緊張感，催促客戶立即聯繫。",
+                };
+
+                const openingLines = {
+                    'lively': {
+                        greetings: ["嗨嗨親愛的朋友！", "哈囉老闆您好！", "親愛的買方您好！", "嗨！好久不見的朋友！"],
+                        intros: [`我是${agentName}，這幾間超級A案一定要趕快報給您知！🔥`, `我是${agentName}，剛看到這幾個超棒的物件，心情超激動想分享給您！✨`, `我是${agentName}，發現這幾個物件條件太好了，不傳給您不行！`]
+                    },
+                    'warm': {
+                        greetings: ["親愛的朋友您好", "好久不見的朋友您好", "親愛的顧客您好", "親愛的買方您好"],
+                        intros: [`我是${agentName}，最近剛好看到這幾個很溫馨的物件，覺得非常適合您。`, `我是${agentName}，幫您精選了幾個住起來會很舒服的好房子，給您參考。`, `我是${agentName}，想說您最近在找房，這幾個物件很有家的感覺。`]
+                    },
+                    'direct': {
+                        greetings: ["老闆您好", "買方您好", "顧客您好", "投資先進您好"],
+                        intros: [`我是${agentName}，這邊有幾個精選好案，重點整理給您。`, `我是${agentName}，廢話不多說，這幾間CP值很高，請過目。`, `我是${agentName}，這幾個是目前市場上條件最好的物件。`]
+                    },
+                    'analytical': {
+                        greetings: ["投資先進您好", "老闆您好", "顧客您好", "親愛的買方您好"],
+                        intros: [`我是${agentName}，經過市場分析，這幾個物件的增值潛力與投報率相當優秀。`, `我是${agentName}，幫您整理了目前的市場行情與這幾個被低估的好案。`, `我是${agentName}，這幾個物件的各項數據表現都很不錯，推薦給您。`]
+                    },
+                    'urgent': {
+                        greetings: ["老闆急件報報！", "親愛的朋友快看！", "買方您好！", "緊急通知！"],
+                        intros: [`我是${agentName}，這幾個案子剛釋出，手慢無！趕快傳給您參考！🚨`, `我是${agentName}，屋主剛降價，這價格太殺了，趕快報給您！⚡`, `我是${agentName}，市場稀有釋出，我覺得這間很快會賣掉，先傳給您！`]
+                    }
+                };
+
+                const currentOpening = openingLines[selectedToneId];
+                const randomGreeting = currentOpening.greetings[Math.floor(Math.random() * currentOpening.greetings.length)];
+                const randomIntro = currentOpening.intros[Math.floor(Math.random() * currentOpening.intros.length)];
+
+                let audiencePrompt = targetAudience === 'self-use' 
+                    ? `【目標受眾：自住客】關注學區、機能、家庭生活。風格：${toneInstructions[selectedToneId]}`
+                    : `【目標受眾：投資客】關注投報、增值、行情。風格：${toneInstructions[selectedToneId]}`;
+
+                let lengthConstraint = "";
+                if (textLength === 'concise') {
+                    lengthConstraint = `【⚠️ 強制要求：簡要版 (規格必備)】\n1. 務必包含以下硬指標整合在一行 (若資料有提供)：建坪/主建/樓層/格局/車位\n2. 格式範例：[🏠/物件] 建xx坪 / 主xx坪 / xx樓 / 3房 / 平面車位\n3. 整體長度仍控制在 6-8 行左右，快速列點。`;
+                } else {
+                    lengthConstraint = `【⚠️ 強制要求：詳細版】完整推薦信風格，除了硬指標外，需詳細說明物件特色與周邊環境。`;
+                }
+
+                const branchInfo = BRANCHES[selectedBranch].info;
+
+                let separatorLine = "➖➖➖➖➖➖";
+                let bulletPointInstruction = "可以使用 Emoji 作為條列符號 (如 ✨, 📍)";
+                let emojiInstruction = `【✅ 允許 Emoji】請根據語氣適量使用 Emoji。`;
+
+                if (emojiMode === 'none') {
+                    separatorLine = "----------------------------------------";
+                    bulletPointInstruction = "絕對禁止使用圖形符號。所有條列請使用純文字符號： 「・」 (圓點) 或是 「-」 (減號)。";
+                    emojiInstruction = `【❌ 絕對禁止 Emoji (嚴格執行)】\n1. 文中不得出現任何圖形表情符號。\n2. 價格符號 💰 請改為文字「價：」。\n3. 地點符號 📍 請改為文字「地點：」。`;
+                }
+
+                let linkInstruction = includeLinks ? `【✅ 保留並附上連結】\n1. 如果輸入資料中有網址連結 (http/https)，請務必保留原始連結並放在該物件介紹的最後面 (CTA 附近)。` : `【❌ 嚴格移除連結】\n1. 請自動偵測並移除輸入資料中的所有網址連結 (http/https)。`;
+
+                const aiPrompt = `
+                你是一位專精「大台中地區」的頂級房產經紀人 **${agentName}**。
+                請幫我整理房源資料，發佈到 LINE/FB。
+
+                ${audiencePrompt}
+                ${lengthConstraint}
+                ${emojiInstruction}
+                ${linkInstruction}
+
+                【🛡️ 最高機密過濾指令 (重要)】
+                請仔細檢查輸入資料，若包含以下敏感資訊，請**直接刪除**該片段：
+                1. 價格機密 (底價、屋主實拿、買價)。
+                2. 利潤資訊 (屋主想賺、實賺)。
+                3. 屋主個資 (職業、急售、電話、姓氏)。
+                4. 仲介暗語 (服務費、配合度)。
+                *只保留公開的「售價」與「物件資訊」。*
+
+                【❌ 絕對禁止 Markdown】不要使用粗體或斜體。價格強調請用括號 (2698萬)。
+
+                【✅ 格式要求 (隨機變化)】
+                1. **開頭問候**：請以「${randomGreeting}」開頭。
+                2. **自我介紹**：參考這句話：「${randomIntro}」，並**試著用類似的意思，稍微變化一下措辭**，讓每次生成的文案都像真人手打。
+                3. **案名強調**：請務必使用【 】將案名包起來。
+                4. **多案件切分**：用 "${separatorLine}" 分隔。
+                5. **條列符號**：${bulletPointInstruction}
+                6. **聯絡資訊**：
+                   - 內文結束後，直接換行 (不要多空行)。
+                   - CTA (行動呼籲)。
+                   - 業務簽名：${agentName} ${agentPhone}
+                   - **經紀業揭露**：請務必在簽名下方，完整貼上以下資訊：
+                   ${branchInfo}
+
+                【輸入資料】
+                ${rawText}
+                `;
+
+                // === 重試機制參數 ===
+                const delays = [1000, 2000, 4000, 8000, 16000]; // 1s, 2s, 4s, 8s, 16s
+                let lastError = null;
+
+                // --- 迴圈重試邏輯 ---
+                for (let attempt = 0; attempt <= delays.length; attempt++) {
+                    try {
+                        let text = "";
+
+                        if (userApiKey) {
+                            // 1. 直連模式 (User Key)
+                            const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL_VERSION}:generateContent?key=${userApiKey}`, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ contents: [{ parts: [{ text: aiPrompt }] }] })
+                            });
+                            
+                            if (!response.ok) throw new Error(`Gemini API Error: ${response.status}`);
+                            const data = await response.json();
+                            if (data.error) throw new Error(data.error.message);
+                            text = data.candidates[0].content.parts[0].text;
+
+                        } else {
+                            // 2. 雲端中繼模式 (GAS)
+                            // 關鍵修改：使用 text/plain 以避開 CORS preflight
+                            const response = await fetch(GAS_API_URL, {
+                                method: "POST",
+                                headers: { "Content-Type": "text/plain;charset=utf-8" },
+                                body: JSON.stringify({ prompt: aiPrompt })
+                            });
+
+                            if (!response.ok) throw new Error(`GAS Network Error: ${response.status}`);
+                            const data = await response.json();
+                            
+                            if (data.error) throw new Error(data.error);
+                            
+                            if (data.candidates && data.candidates.length > 0) {
+                                text = data.candidates[0].content.parts[0].text;
+                            } else if (data.text) {
+                                text = data.text;
+                            } else {
+                                throw new Error("AI 沒有回傳任何內容。");
+                            }
+                        }
+
+                        // 成功取得資料，跳出迴圈
+                        setResult(text);
+                        setLoading(false);
+                        return;
+
+                    } catch (err) {
+                        lastError = err;
+                        console.warn(`Attempt ${attempt + 1} failed:`, err);
+                        
+                        // 更新重試計數顯示 (可選)
+                        setRetryCount(attempt + 1);
+
+                        // 如果不是最後一次嘗試，則等待
+                        if (attempt < delays.length) {
+                            await new Promise(resolve => setTimeout(resolve, delays[attempt]));
+                        }
+                    }
+                }
+
+                // 如果迴圈結束還沒成功 (修改這裡：顯示錯誤在結果框)
+                setLoading(false);
+                const finalErrorMsg = `⚠️ 生成失敗 (已重試 5 次)\n\n🛑 錯誤訊息：\n${lastError?.message || "未知錯誤"}\n\n🔍 可能原因與排除：\n1. GAS 網址不正確 (請確認部署網址)。\n2. 部署權限未設為「任何人」(Anyone)。\n3. 您的網路環境阻擋了連線 (如公司防火牆)。\n4. Google 服務暫時不穩定。\n\n💡 建議：檢查 GAS 設定後，重新整理頁面再試。`;
+                setResult(finalErrorMsg);
+                // alert(finalErrorMsg); // 移除 alert，改用 setResult 顯示在框內
+            };
+
+            const handleSaveApiKey = (newKey) => {
+                setUserApiKey(newKey);
+                localStorage.setItem('gemini_api_key', newKey);
+                setShowSettings(false);
+                alert(newKey ? "已切換為自訂 API 金鑰" : "已切換回內建雲端運算");
+            };
+
+            if (isLocked) {
+                return (
+                    <div className="min-h-screen flex items-center justify-center bg-zinc-900 bg-[url('https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?q=80&w=2070&auto=format&fit=crop')] bg-cover bg-center bg-no-repeat relative">
+                        <div className="absolute inset-0 bg-black/70 backdrop-blur-sm"></div>
+                        <div className="relative z-10 w-full max-w-md p-8 glass-panel rounded-2xl shadow-2xl text-center animate-fade-in mx-4">
+                            <div className="w-16 h-16 bg-blue-600 rounded-full flex items-center justify-center mx-auto mb-6 shadow-[0_0_20px_rgba(37,99,235,0.5)]">
+                                <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
+                            </div>
+                            <h1 className="text-2xl font-bold text-white mb-2">房仲推案文案神器 v8.1</h1>
+                            <p className="text-gray-400 mb-6 text-sm">請輸入授權碼以解鎖工具</p>
+                            <form onSubmit={handleUnlock} className="space-y-4">
+                                <input type="password" value={passwordInput} onChange={(e) => setPasswordInput(e.target.value)} placeholder="輸入密碼" className={`w-full bg-zinc-800/80 border border-zinc-600 rounded-xl px-4 py-3 text-white outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all text-center tracking-widest text-lg ${loginError ? 'border-red-500 animate-pulse' : ''}`} autoFocus />
+                                <button type="submit" className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold py-3 rounded-xl transition-all active:scale-95 text-lg">解除鎖定</button>
+                            </form>
+                            <div className="mt-6 text-zinc-500 text-sm font-mono tracking-wide">程式設計：憲哥</div>
+                        </div>
+                    </div>
+                );
+            }
+
+            return (
+                <div className="min-h-screen bg-zinc-900 text-gray-200 p-4 md:p-6 relative">
+                    <div className="max-w-6xl mx-auto flex flex-col md:grid md:grid-cols-2 gap-6 md:h-[calc(100vh-4rem)]">
+                        
+                        {/* 左側欄位 */}
+                        <div ref={topRef} className="flex flex-col gap-4 w-full md:overflow-y-auto md:pr-2 custom-scrollbar">
+                            <div className="flex items-center justify-between mb-2">
+                                <div className="flex items-center gap-3">
+                                    <div className="w-10 h-10 bg-gradient-to-br from-pink-500 to-rose-600 rounded-lg flex items-center justify-center font-bold text-white text-xl shadow-lg border border-gray-500">穩</div>
+                                    <h1 className="text-2xl font-bold text-white tracking-wide">房仲推案文案神器 <span className="badge-v8">v8.1</span></h1>
+                                </div>
+                                <button onClick={() => setIsLocked(true)} className="text-xs text-zinc-500 hover:text-white flex items-center gap-1 transition-colors">
+                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path></svg> 鎖定
+                                </button>
+                            </div>
+
+                            <div className="glass-panel p-3 rounded-xl bg-zinc-800/30">
+                                <div className="text-xs text-zinc-400 mb-2 font-bold tracking-wider uppercase flex justify-between items-center">
+                                    <span>您的名片資訊 (含法規揭露)</span>
+                                    {(nameError || phoneError) && <span className="text-red-400 animate-pulse font-bold">⚠️ 必填</span>}
+                                </div>
+                                <div className="flex flex-col gap-3">
+                                    <div className="flex flex-col sm:flex-row gap-2">
+                                        <input 
+                                            ref={nameInputRef}
+                                            type="text" 
+                                            value={agentName} 
+                                            onChange={(e) => setAgentName(e.target.value)} 
+                                            placeholder="輸入姓名" 
+                                            className={`w-full sm:flex-1 bg-zinc-800 border rounded-lg px-3 py-3 text-white text-base focus:outline-none transition-all ${nameError ? 'border-red-500 ring-2 ring-red-500/50 animate-shake' : 'border-zinc-600 focus:border-blue-500'}`} 
+                                        />
+                                        <input 
+                                            ref={phoneInputRef}
+                                            type="tel" 
+                                            value={agentPhone} 
+                                            onChange={(e) => setAgentPhone(e.target.value)} 
+                                            placeholder="輸入電話" 
+                                            className={`w-full sm:flex-1 bg-zinc-800 border rounded-lg px-3 py-3 text-white text-base focus:outline-none transition-all ${phoneError ? 'border-red-500 ring-2 ring-red-500/50 animate-shake' : 'border-zinc-600 focus:border-blue-500'}`}
+                                        />
+                                    </div>
+                                    <div className="relative">
+                                        <select value={selectedBranch} onChange={(e) => setSelectedBranch(e.target.value)} className="w-full bg-zinc-800 border border-zinc-600 rounded-lg px-3 py-3 text-white text-base focus:border-blue-500 outline-none cursor-pointer">
+                                            <option value="gongyi">永慶不動產台中公益大業店</option>
+                                            <option value="lichen">有巢氏房屋13期復北立辰店</option>
+                                        </select>
+                                    </div>
+                                    <div className="text-[10px] text-zinc-500 whitespace-pre-line border-l-2 border-zinc-700 pl-2">
+                                        {BRANCHES[selectedBranch].info}
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="glass-panel p-1 rounded-xl flex gap-1">
+                                <button onClick={() => setTargetAudience('self-use')} className={`flex-1 py-3 rounded-lg text-sm font-bold transition-all flex items-center justify-center gap-2 ${targetAudience === 'self-use' ? 'bg-blue-600 text-white shadow-lg ring-1 ring-blue-400' : 'text-zinc-400 hover:bg-white/5'}`}>🏡 自住客</button>
+                                <button onClick={() => setTargetAudience('investor')} className={`flex-1 py-3 rounded-lg text-sm font-bold transition-all flex items-center justify-center gap-2 ${targetAudience === 'investor' ? 'bg-emerald-600 text-white shadow-lg ring-1 ring-emerald-400' : 'text-zinc-400 hover:bg-white/5'}`}>💰 投資客</button>
+                            </div>
+
+                            <div className="glass-panel p-1 rounded-xl flex gap-1">
+                                <button onClick={() => setTextLength('concise')} className={`flex-1 py-2 rounded-lg text-sm font-bold transition-all flex items-center justify-center gap-2 ${textLength === 'concise' ? 'bg-amber-600 text-white shadow-lg' : 'text-zinc-400 hover:bg-white/5'}`}>⚡ 簡要版</button>
+                                <button onClick={() => setTextLength('detailed')} className={`flex-1 py-2 rounded-lg text-sm font-bold transition-all flex items-center justify-center gap-2 ${textLength === 'detailed' ? 'bg-purple-600 text-white shadow-lg' : 'text-zinc-400 hover:bg-white/5'}`}>📝 詳細版</button>
+                            </div>
+
+                            <div className="glass-panel p-3 rounded-xl">
+                                <div className="text-xs text-zinc-400 mb-2 font-bold tracking-wider uppercase">選擇語氣 (Tone)</div>
+                                <div className="grid grid-cols-2 gap-2">
+                                    {tones.map((t) => (
+                                        <button key={t.id} onClick={() => setTone(t.id)} className={`text-left px-3 py-3 rounded-lg text-sm transition-all border ${tone === t.id ? 'bg-zinc-700 border-blue-500 text-white shadow-md' : 'bg-transparent border-zinc-700 text-zinc-400 hover:bg-zinc-800'}`}>
+                                            <div className="font-bold">{t.name}</div>
+                                            <div className="text-xs opacity-60 truncate">{t.desc}</div>
+                                        </button>
+                                    ))}
+                                </div>
+                                
+                                <div className="mt-3 pt-3 border-t border-zinc-700/50 flex gap-4">
+                                    <div className="flex-1">
+                                        <div className="text-xs text-zinc-400 mb-2 font-bold tracking-wider uppercase">Emoji</div>
+                                        <div className="flex gap-1">
+                                            <button onClick={() => setEmojiMode('normal')} className={`flex-1 py-2 rounded text-xs font-bold transition-all ${emojiMode === 'normal' ? 'bg-zinc-600 text-white' : 'bg-transparent text-zinc-500 hover:bg-zinc-800 ring-1 ring-zinc-700'}`}>✅ 正常</button>
+                                            <button onClick={() => setEmojiMode('none')} className={`flex-1 py-2 rounded text-xs font-bold transition-all ${emojiMode === 'none' ? 'bg-red-900/50 text-red-200' : 'bg-transparent text-zinc-500 hover:bg-zinc-800 ring-1 ring-zinc-700'}`}>🚫 隱藏</button>
+                                        </div>
+                                    </div>
+                                    
+                                    <div className="flex-1">
+                                        <div className="text-xs text-zinc-400 mb-2 font-bold tracking-wider uppercase">連結設定</div>
+                                        <label className="flex items-center justify-between cursor-pointer bg-zinc-800/50 rounded px-3 py-2 hover:bg-zinc-800 transition-colors">
+                                            <span className={`text-xs font-bold ${includeLinks ? 'text-white' : 'text-zinc-500'}`}>附上連結</span>
+                                            <input 
+                                                type="checkbox" 
+                                                checked={includeLinks} 
+                                                onChange={(e) => setIncludeLinks(e.target.checked)}
+                                                className="custom-checkbox"
+                                            />
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Textarea Container */}
+                            <div className="w-full flex-1 flex flex-col min-h-[180px]">
+                                <textarea 
+                                    ref={contentInputRef}
+                                    className={`w-full flex-1 bg-zinc-800/50 border rounded-2xl p-5 text-gray-300 focus:outline-none transition-all font-mono text-base leading-relaxed resize-none ${contentError ? 'border-red-500 ring-2 ring-red-500/50 animate-shake' : 'border-zinc-700 focus:border-blue-500 focus:ring-1 focus:ring-blue-500'}`} 
+                                    placeholder="貼上案件資料..." 
+                                    value={rawText} 
+                                    onChange={(e) => setRawText(e.target.value)}
+                                ></textarea>
+                                <div className="text-xs text-zinc-500 mt-1 text-right">會自動過濾個資</div>
+                            </div>
+
+                            <div className="flex gap-2 pb-2 mt-2">
+                                <button onClick={handleAnalyze} disabled={loading} className={`flex-1 py-4 rounded-xl font-bold text-lg text-white shadow-lg transition-all flex items-center justify-center gap-2 active:scale-95 ${loading ? 'bg-zinc-600 cursor-wait' : 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:scale-[1.02] hover:shadow-blue-500/25'}`}>
+                                    {loading ? (
+                                        <><svg className="animate-spin -ml-1 mr-3 h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>AI 運算中...</>
+                                    ) : (
+                                        <>✨ 生成安全文案</>
+                                    )}
+                                </button>
+                                <button onClick={() => setShowSettings(true)} className="px-4 bg-zinc-800 rounded-xl hover:bg-zinc-700 transition-colors text-zinc-400 hover:text-white"><svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg></button>
+                            </div>
+                        </div>
+
+                        {/* 右側結果區 */}
+                        <div ref={resultRef} className={`glass-panel rounded-2xl p-1 relative flex flex-col overflow-hidden bg-zinc-900/50 md:h-auto min-h-[300px] md:min-h-0`}>
+                            {loading ? (
+                                <div className="flex-1 flex flex-col items-center justify-center text-zinc-400 animate-pulse p-10">
+                                    <svg className="w-16 h-16 mb-4 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                                    <p className="text-lg font-bold text-blue-400">AI 正在運算中...</p>
+                                    <p className="text-sm mt-2 text-zinc-500">
+                                        {retryCount > 0 ? `連線忙碌，自動重試第 ${retryCount} 次...` : "正在分析房產亮點，請稍候"}
+                                    </p>
+                                </div>
+                            ) : result ? (
+                                <>
+                                    <div className="flex-1 overflow-y-auto p-6 text-gray-300 font-sans leading-relaxed whitespace-pre-wrap selectable-text">
+                                        {result}
+                                    </div>
+                                    <div className="p-4 bg-zinc-900 border-t border-zinc-700 flex flex-col gap-2">
+                                        <button onClick={() => copyToClipboard(result, "LINE/FB 格式")} className="w-full bg-[#06C755] text-white py-4 rounded-xl font-bold hover:opacity-90 transition-all shadow-lg flex items-center justify-center gap-2 active:scale-95 text-lg">
+                                            <svg className="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12C2 17.52 6.48 22 12 22C17.52 22 22 17.52 22 12C22 6.48 17.52 2 12 2ZM10 17L5 12L6.41 10.59L10 14.17L17.59 6.58L19 8L10 17Z"/></svg>
+                                            複製文案 (LINE / FB)
+                                        </button>
+                                        <button disabled className="w-full bg-zinc-700 text-zinc-500 py-3 rounded-xl font-bold text-sm cursor-not-allowed flex items-center justify-center gap-2 opacity-50">
+                                            ⚠️ 591 格式開發中...
+                                        </button>
+                                        {copyStatus && <div className="text-center text-green-400 text-sm font-bold animate-pulse mt-2">{copyStatus}</div>}
+                                    </div>
+                                </>
+                            ) : (
+                                <div className="flex-1 flex flex-col items-center justify-center text-zinc-600 p-10">
+                                    <svg className="w-16 h-16 mb-4 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"></path></svg>
+                                    <p>等待輸入...</p>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                    
+                    <div className="text-center mt-8 pb-4 text-zinc-500 text-sm font-mono tracking-wide opacity-50">
+                        程式設計：憲哥
+                    </div>
+
+                    {showSettings && (
+                        <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4 backdrop-blur-sm">
+                            <div className="bg-zinc-900 p-6 rounded-2xl shadow-2xl max-w-sm w-full border border-zinc-700">
+                                <h3 className="font-bold text-lg mb-4 text-white">自訂 API Key</h3>
+                                <p className="text-sm text-zinc-400 mb-2">
+                                    <span className="text-green-400">目前預設：使用內建雲端主機運算</span>
+                                    <br/>若想使用您個人的額度，請在此輸入您的 Key。
+                                </p>
+                                <input 
+                                    type="password" 
+                                    value={userApiKey} 
+                                    onChange={(e) => setUserApiKey(e.target.value)} 
+                                    placeholder="留空則使用內建雲端運算" 
+                                    className="w-full bg-zinc-800 border border-zinc-600 rounded-lg p-3 text-white mb-4 focus:ring-2 focus:ring-blue-500 outline-none" 
+                                />
+                                <div className="flex gap-2">
+                                    <button onClick={() => setShowSettings(false)} className="flex-1 bg-zinc-700 text-white py-2 rounded-lg hover:bg-zinc-600">取消</button>
+                                    <button onClick={() => handleSaveApiKey(userApiKey)} className="flex-1 bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-500">儲存並使用</button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
