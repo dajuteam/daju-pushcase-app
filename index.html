@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>🏠 頂級房仲推案文案神器 v9.1 (UI優化版)</title>
+    <title>🏠 頂級房仲推案文案神器 v9.3 (圖示同步版)</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
     <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
@@ -21,7 +21,7 @@
         
         @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
         .animate-fade-in { animation: fadeIn 0.5s ease-out forwards; }
-        .badge-v9 { background: linear-gradient(90deg, #f59e0b, #d97706); padding: 2px 8px; border-radius: 4px; font-size: 0.7em; margin-left: 8px; vertical-align: middle; color: white; font-weight: bold; border: 1px solid #b45309; text-shadow: 0 1px 2px rgba(0,0,0,0.3); }
+        .badge-v9 { background: linear-gradient(90deg, #8b5cf6, #6d28d9); padding: 2px 8px; border-radius: 4px; font-size: 0.7em; margin-left: 8px; vertical-align: middle; color: white; font-weight: bold; border: 1px solid #5b21b6; text-shadow: 0 1px 2px rgba(0,0,0,0.3); box-shadow: 0 0 10px rgba(139, 92, 246, 0.4); }
         
         /* 滾動條美化 */
         ::-webkit-scrollbar { width: 6px; }
@@ -55,7 +55,7 @@
         // GAS 雲端 API 網址 (更新為新版網址)
         const GAS_API_URL = "https://script.google.com/macros/s/AKfycbwM12MNtz0cHZvUB-Z1KRqHpj9tAlL-RKKVqkj-39TH-bCzrtugJWZzZR9M50zQ5aT-FQ/exec";
         
-        // 設定解鎖密碼 (Base64 Encoded )
+        // 設定解鎖密碼 (Base64 Encoded "8899")
         const PASSWORD_HASH = "ODg5OQ==";
 
         // AI 模型版本 (僅供自訂 API Key 使用)
@@ -76,7 +76,9 @@
         function App() {
             const [isLocked, setIsLocked] = useState(true);
             const [passwordInput, setPasswordInput] = useState("");
-            const [tempLoginApiKey, setTempLoginApiKey] = useState(""); // 登入畫面的暫存 Key
+            
+            // v9.2 修改：初始化時直接讀取 localStorage，讓登入畫面能自動帶入
+            const [tempLoginApiKey, setTempLoginApiKey] = useState(() => localStorage.getItem('gemini_api_key') || ""); 
             const [loginError, setLoginError] = useState(false);
 
             // API Key 邏輯 (使用者自訂)
@@ -111,6 +113,12 @@
             const phoneInputRef = useRef(null);
             const contentInputRef = useRef(null);
             const resultRef = useRef(null);
+
+            // v9.2 新增：當 userApiKey 改變時 (例如在設定頁面清除或修改)，同步更新 tempLoginApiKey
+            // 這樣下次鎖定時，登入畫面也會顯示最新的狀態
+            useEffect(() => {
+                setTempLoginApiKey(userApiKey);
+            }, [userApiKey]);
 
             // === 安全防護機制 ===
             useEffect(() => {
@@ -164,9 +172,11 @@
             const handleUnlock = (e) => {
                 e.preventDefault();
                 if (btoa(passwordInput) === PASSWORD_HASH) {
-                    // 如果在登入頁有輸入 API Key，則儲存
-                    if (tempLoginApiKey.trim()) {
-                        handleSaveApiKey(tempLoginApiKey.trim(), false); // false 表示不顯示 alert
+                    // v9.2 修正：
+                    // 解鎖時，檢查登入畫面的 Key 是否與系統內的不一樣 (例如使用者修改了，或清除了)
+                    // 如果有變動，則執行儲存 (handleSaveApiKey 內部會處理清除或更新 localStorage)
+                    if (tempLoginApiKey !== userApiKey) {
+                        handleSaveApiKey(tempLoginApiKey, false); // false 不顯示 alert
                     }
                     setIsLocked(false);
                 } else {
@@ -391,6 +401,7 @@
             };
 
             const handleSaveApiKey = (newKey, showAlert = true) => {
+                // v9.2 優化：更健壯的儲存/清除邏輯
                 if (newKey && newKey.trim() !== "") {
                     setUserApiKey(newKey);
                     localStorage.setItem('gemini_api_key', newKey);
@@ -411,7 +422,7 @@
                             <div className="w-16 h-16 bg-blue-600 rounded-full flex items-center justify-center mx-auto mb-6 shadow-[0_0_20px_rgba(37,99,235,0.5)]">
                                 <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
                             </div>
-                            <h1 className="text-2xl font-bold text-white mb-2">房仲推案文案神器 v9.1</h1>
+                            <h1 className="text-2xl font-bold text-white mb-2">房仲推案文案神器 v9.3</h1>
                             <p className="text-gray-400 mb-6 text-sm">請輸入授權碼以解鎖工具</p>
                             <form onSubmit={handleUnlock} className="space-y-4">
                                 <input 
@@ -423,16 +434,23 @@
                                     autoFocus 
                                 />
                                 
-                                {/* 新增 API Key 輸入欄位 */}
+                                {/* v9.2 更新：這個欄位會自動帶入上次儲存的 Key (如果有) */}
                                 <div className="space-y-1">
                                     <input 
                                         type="password" 
                                         value={tempLoginApiKey} 
                                         onChange={(e) => setTempLoginApiKey(e.target.value)} 
                                         placeholder="輸入您的 Gemini API Key (選填)" 
-                                        className="w-full bg-zinc-800/50 border border-zinc-600/50 rounded-xl px-4 py-2 text-white text-sm outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-all text-center placeholder-zinc-500" 
+                                        className="w-full bg-zinc-800/50 border border-zinc-600/50 rounded-xl px-4 py-2 text-white text-sm outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition-all text-center placeholder-zinc-500 font-mono tracking-wide" 
                                     />
-                                    <p className="text-xs text-amber-500/80">⚠️ 避免公司額度額滿，建議輸入您自己申請的 API Key</p>
+                                    {tempLoginApiKey ? (
+                                        <p className="text-xs text-green-400/80 flex justify-center items-center gap-1">
+                                            <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7"></path></svg>
+                                            已自動帶入您上次的金鑰
+                                        </p>
+                                    ) : (
+                                        <p className="text-xs text-amber-500/80">⚠️ 避免公司額度額滿，建議輸入您自己申請的 API Key</p>
+                                    )}
                                 </div>
 
                                 <button type="submit" className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold py-3 rounded-xl transition-all active:scale-95 text-lg mt-2">解除鎖定</button>
@@ -452,12 +470,12 @@
                             <div className="flex items-center justify-between mb-2">
                                 <div className="flex items-center gap-3">
                                     <div className="w-10 h-10 bg-gradient-to-br from-pink-500 to-rose-600 rounded-lg flex items-center justify-center font-bold text-white text-xl shadow-lg border border-gray-500">穩</div>
-                                    <h1 className="text-2xl font-bold text-white tracking-wide">房仲推案文案神器 <span className="badge-v9">v9.1</span></h1>
+                                    <h1 className="text-2xl font-bold text-white tracking-wide">房仲推案文案神器 <span className="badge-v9">v9.3</span></h1>
                                 </div>
-                                {/* 這裡將鎖定按鈕移除，替換為設定 API 金鑰按鈕 */}
+                                {/* 修改：右上角改回齒輪圖示，文字改為「變更API金鑰」 */}
                                 <button onClick={() => setShowSettings(true)} className="bg-amber-600 hover:bg-amber-500 text-white text-xs px-3 py-1.5 rounded-lg font-bold flex items-center gap-1 transition-all shadow-lg shadow-amber-900/20 active:scale-95">
-                                    <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"></path></svg>
-                                    API金鑰
+                                    <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                                    變更API金鑰
                                 </button>
                             </div>
 
